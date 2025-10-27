@@ -1,0 +1,103 @@
+package ru.netology.nmedia.ui
+
+import android.content.Context
+import android.graphics.*
+import android.util.AttributeSet
+import android.view.View
+import androidx.core.content.withStyledAttributes
+import ru.netology.nmedia.R
+import ru.netology.nmedia.util.AndroidUtils
+import kotlin.math.min
+import kotlin.random.Random
+
+open class StatsView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0,
+    defStyleRes: Int = 0,
+) : View(context, attrs, defStyleAttr, defStyleRes) {
+
+    private var radius = 0F
+    private var center = PointF(0F, 0F)
+    private var oval = RectF(0F, 0F, 0F, 0F)
+    private var lineWidth = AndroidUtils.dp(context, 5F).toFloat()
+    private var fontSize = AndroidUtils.dp(context, 40F).toFloat()
+    private var colors = emptyList<Int>()
+
+    init {
+        context.withStyledAttributes(attrs, R.styleable.StatsView) {
+            lineWidth = getDimension(R.styleable.StatsView_lineWidth, lineWidth)
+            fontSize = getDimension(R.styleable.StatsView_fontSize, fontSize)
+            val resId = getResourceId(R.styleable.StatsView_colors, 0)
+            if (resId != 0) {
+                colors = resources.getIntArray(resId).toList()
+            }
+        }
+    }
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = lineWidth
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        textAlign = Paint.Align.CENTER
+        textSize = fontSize
+    }
+
+    open var rawData: List<Float> = emptyList()
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    private val data: List<Float>
+        get() {
+            val total = rawData.sum()
+            if (total == 0F || rawData.isEmpty()) return emptyList()
+            return rawData.map { it / total }
+        }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        radius = min(w, h) / 2F - lineWidth / 2
+        center = PointF(w / 2F, h / 2F)
+        oval = RectF(
+            center.x - radius, center.y - radius,
+            center.x + radius, center.y + radius,
+        )
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (data.isEmpty()) return
+
+        var startFrom = -90F
+        val angles = mutableListOf<Pair<Float, Float>>() // (startAngle, sweepAngle)
+
+        // 1. Сначала рисуем все дуги (основной слой)
+        for ((index, datum) in data.withIndex()) {
+            val angle = 360F * datum
+            paint.color = colors.getOrNull(index) ?: randomColor()
+            canvas.drawArc(oval, startFrom, angle, false, paint)
+            angles += startFrom to angle
+            startFrom += angle
+        }
+
+        // 2. Теперь повторно прорисовываем начала дуг (чтобы они были сверху)
+        for ((index, anglePair) in angles.withIndex()) {
+            val (startAngle, _) = anglePair
+            paint.color = colors.getOrNull(index) ?: randomColor()
+            // Рисуем маленький кусочек (например 1–2 градуса) поверх предыдущего конца
+            canvas.drawArc(oval, startAngle, 2F, false, paint)
+        }
+
+        // Центрируем текст по вертикали
+        val fm = textPaint.fontMetrics
+        val textY = center.y - (fm.ascent + fm.descent) / 2
+        canvas.drawText("%.2f%%".format(data.sum() * 100), center.x, textY, textPaint)
+    }
+
+    private fun randomColor() = Random.nextInt(0xFF000000.toInt(), 0xFFFFFFFF.toInt())
+}
